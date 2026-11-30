@@ -25,6 +25,7 @@ end
 function api.new(read,write,alive,identity,format,validate)
  format=format or api.format;validate=validate or api.validate
  local records={}
+ local keys={'enabled','text'}
  local function release(r)
   if alive(r.object) then for key,value in pairs(r.applied) do if read(r.object,key)==value then write(r.object,key,r.original[key]) end end end
  end
@@ -35,18 +36,25 @@ function api.new(read,write,alive,identity,format,validate)
    for _,object in ipairs(objects) do if alive(object) then
     local id=identity(object);local r=records[id]
     if not r or not alive(r.object) then r={object=object,original={},applied={}};records[id]=r end
-    local desired=mode=='hide' and {enabled=false} or mode=='custom' and {text=value} or {}
-    for _,key in ipairs({'enabled','text'}) do
-     local current=read(object,key);local prior=r.applied[key];local nextValue=desired[key]
+    for _,key in ipairs(keys) do
+     local prior=r.applied[key];local nextValue
+     if key=='enabled'and mode=='hide'then nextValue=false elseif key=='text'and mode=='custom'then nextValue=value end
+     if prior~=nil or nextValue~=nil then
+     local current=read(object,key)
      if prior~=nil and current~=prior then r.original[key]=current end
      if nextValue~=nil then
       if prior==nil then r.original[key]=current end
-      if key=='text' then nextValue=format(r.original[key],value) end
+      if key=='text' then
+       if prior~=nil and current==prior and r.value==value then nextValue=prior
+       else nextValue=format(r.original[key],value) end
+       r.value=value
+      end
       if current~=nextValue then write(object,key,nextValue) end
       r.applied[key]=nextValue
      elseif prior~=nil then
       if current==prior then write(object,key,r.original[key]) end
-      r.applied[key]=nil;r.original[key]=nil
+      r.applied[key]=nil;r.original[key]=nil;if key=='text'then r.value=nil end
+     end
      end
     end
     count=count+1

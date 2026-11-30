@@ -6,7 +6,7 @@ local U=CS.UnityEngine
 local tmpType=typeof(CS.TMPro.TMP_Text)
 local textType=typeof(U.UI.Text)
 local canvasType=typeof(U.Canvas)
-local state={mode='original',value='123456789',targets={},known={},names={},nameKnown={},ownIds={},roots={},dirty=true,calls=0,changes=0,scans=0,totalMs=0,maxMs=0}
+local state={mode='original',value='123456789',targets={},known={},names={},nameKnown={},ownIds={},roots={},dirty=true,calls=0,changes=0,scans=0,totalMs=0,maxMs=0,discoveries=0,nextDiscovery=0,nextBind=0,depth=0,discoveryMode='compatibility'}
 local function alive(o)return L_CommonUtil.isValid(o)end
 local guard=api.new(function(o,k)return o[k]end,function(o,k,v)o[k]=v;state.changes=state.changes+1 end,alive,function(o)return o:GetInstanceID()end)
 local function validateName(mode,value)
@@ -56,62 +56,126 @@ local function inspect(root)
   end
  end
 end
-function state.scan()
- if state.bindPages then state.bindPages() end
+local function compact(objects)
+ local count=0;for _,object in ipairs(objects)do if alive(object)then count=count+1;objects[count]=object end end
+ for i=#objects,count+1,-1 do objects[i]=nil end
+end
+function state.scan(full)
+ state.discoveries=state.discoveries+1
  local canvases=U.Resources.FindObjectsOfTypeAll(canvasType);local roots={}
  for i=0,canvases.Length-1 do local canvas=canvases[i]
   if alive(canvas) and canvas.isActiveAndEnabled and canvas.gameObject.scene:IsValid() then
    local root=canvas.rootCanvas;if alive(root) then
     local id=root:GetInstanceID();local row=roots[id]
     if not row then row={object=root,ids={},count=0};roots[id]=row end
-    row.ids[canvas:GetInstanceID()]=true;row.count=row.count+1
+    row.ids[canvas:GetInstanceID()]=canvas;row.count=row.count+1
    end
   end
  end
  for id,row in pairs(roots) do
-  local previous=state.roots[id];row.hierarchy=row.object.transform.hierarchyCount
-  local dirty=state.dirty or not previous or not alive(previous.object) or previous.hierarchy~=row.hierarchy or previous.count~=row.count
-  if not dirty then for canvasId in pairs(row.ids) do if not previous.ids[canvasId] then dirty=true;break end end end
-  if dirty then inspect(row.object.transform);state.scans=state.scans+1 end
+  local previous=state.roots[id]
+  if full or not previous or not alive(previous.object)then inspect(row.object.transform);state.scans=state.scans+1
+  else
+   for canvasId,canvas in pairs(row.ids)do
+    if not previous.ids[canvasId]or not alive(previous.ids[canvasId])then inspect(canvas.transform);state.scans=state.scans+1 end
+   end
+  end
  end
  state.roots=roots;state.dirty=false
- local live={};for _,text in ipairs(state.targets) do if alive(text) then live[#live+1]=text end end;state.targets=live
+ compact(state.targets)
  for id,text in pairs(state.known) do if not alive(text) then state.known[id]=nil end end
- local names={};for _,text in ipairs(state.names) do if alive(text) then names[#names+1]=text end end;state.names=names
+ compact(state.names)
  for id,text in pairs(state.nameKnown) do if not alive(text) then state.nameKnown[id]=nil end end
- nameGuard.apply(state.names,state.name and 'custom' or 'original',state.name or '')
- return guard.apply(state.targets,state.mode,state.value)
 end
-local function refresh()
+-- Registered page count and front-page identity are cheap UI lifecycle signals.
+-- Unsupported clients retain compatibility discovery rather than trusting a timer.
+local function watchPages()
+ if state.watchUnavailable then return false,false end
+ local manager=rawget(_G,'C_UIMgr')
+ if type(manager)~='table'or type(manager.GetAllPagesCount)~='function'or type(manager.GetShowedTopPage)~='function'then return false,false end
+ if not state.watchGroups then
+  local ok,groups=pcall(function()
+   local values=CS.System.Enum.GetValues(typeof(CS.Azur.Gameplay.EUIGroup))
+   assert(values.Length>0 and values.Length<=16,'Unsupported UI group count')
+   local rows={};for i=0,values.Length-1 do rows[#rows+1]={group=values:GetValue(i)}end;return rows
+  end)
+  state.watchGroups=ok and groups or{{}}
+ end
+ local ok,changed=pcall(function()
+  local changed=false
+  for _,watch in ipairs(state.watchGroups)do
+   local count,front
+   if watch.group~=nil then count=manager.GetAllPagesCount(watch.group);front=manager.GetShowedTopPage(watch.group)
+   else count=manager.GetAllPagesCount();front=manager.GetShowedTopPage()end
+   assert(type(count)=='number','Unsupported page count result')
+   if type(front)=='string'then front=manager.GetPage(front)end
+   local id,name,transform='','',nil
+   if front then local go=front.gameObject;id,name,transform=go:GetInstanceID(),go.name,go.transform end
+   local different=count~=watch.count or id~=watch.frontId;changed=changed or different
+   watch.count=count;watch.frontId=id
+   if different then watch.sensitive=type(name)=='string'and(name:lower():find('photo',1,true)or name:lower():find('player',1,true));watch.hierarchy=nil end
+   if transform and watch.sensitive then
+    local hierarchy=transform.hierarchyCount
+    if hierarchy~=watch.hierarchy then watch.hierarchy=hierarchy;state.frontDirty=state.frontDirty or{};state.frontDirty[#state.frontDirty+1]=transform end
+   end
+  end
+  return changed
+ end)
+ if not ok then state.watchUnavailable=true;state.watchError=tostring(changed);return false,false end
+ return true,changed
+end
+local function refresh(force)
  if state.disposed or state.error then return end
  local start=U.Time.realtimeSinceStartupAsDouble
- local ok,err=pcall(state.scan)
+ local ok,err=pcall(function()
+  if state.mode=='original'and not state.name then return end
+  local watched,changed=watchPages();state.discoveryMode=watched and'page-events'or'compatibility'
+  local urgent=force or state.depth>0
+  if urgent or changed or not watched or start>=state.nextBind then
+   if state.bindPages then state.bindPages()end;state.nextBind=start+.5
+  end
+  if urgent or changed or not watched or state.dirty or start>=state.nextDiscovery then
+   state.scan(urgent or state.dirty);state.nextDiscovery=start+.5
+  end
+  if state.frontDirty then for _,root in ipairs(state.frontDirty)do inspect(root);state.scans=state.scans+1 end;state.frontDirty=nil end
+  if state.name then nameGuard.apply(state.names,'custom',state.name)end
+  if state.mode~='original'then guard.apply(state.targets,state.mode,state.value)end
+ end)
  local duration=(U.Time.realtimeSinceStartupAsDouble-start)*1000
  state.calls=state.calls+1;state.totalMs=state.totalMs+duration;state.maxMs=math.max(state.maxMs,duration)
  if not ok then state.error=tostring(err);pcall(guard.restore);pcall(nameGuard.restore) end
 end
 function state.configure(mode,value,name)
  api.validate(mode,value);validateName(name and 'custom' or 'original',name or '')
- state.mode=mode;state.value=value;state.name=name;state.dirty=true;refresh();assert(not state.error,state.error)
+ if mode~=state.mode then guard.restore()end
+ if name~=state.name then nameGuard.restore()end
+ state.mode=mode;state.value=value;state.name=name
+ refresh();assert(not state.error,state.error)
 end
 -- Synchronous render events cover newly created photo canvases before batching.
-state.before=refresh;state.after=refresh
+state.before=function()refresh(false)end;state.after=function()refresh(false)end
 U.Canvas.preWillRenderCanvases('+',state.before)
 local ok,err=pcall(function()U.Canvas.willRenderCanvases('+',state.after)end)
 if not ok then U.Canvas.preWillRenderCanvases('-',state.before);error(err)end
 state.hooks={}
+state.hookIndex={}
 local function wrap(owner,name,before,after)
- for _,hook in ipairs(state.hooks) do if hook.owner==owner and hook.name==name then return end end
+ local index=state.hookIndex[owner];if not index then index={};state.hookIndex[owner]=index end
+ if index[name]then return end
  local original=owner[name]
  local rawOriginal=rawget(owner,name)
  if type(original)=='function' then
   local wrapped=function(...)
-   if before then state.dirty=true;refresh() end
-   local result=table.pack(original(...))
-   if after then state.dirty=true;refresh() end
-   return table.unpack(result,1,result.n)
+   local outer=state.depth==0;state.depth=state.depth+1
+   if before and outer then refresh(true)end
+   local result=table.pack(pcall(original,...))
+   if after and outer then refresh(true)end
+   state.depth=state.depth-1
+   if not result[1]then error(result[2],0)end
+   return table.unpack(result,2,result.n)
   end
   rawset(owner,name,wrapped);state.hooks[#state.hooks+1]={owner=owner,name=name,original=rawOriginal,wrapped=wrapped}
+  index[name]=true
  end
 end
 local loadedPageSpecs={
@@ -120,6 +184,9 @@ local loadedPageSpecs={
  {'ui.pages.photo.pagePhotoPreview','initPlayerInfo','copyRoot','initCaptureCanvas','preOpen','show'},
 }
 local function bindLoadedOwners()
+ local manager=rawget(_G,'C_UIMgr')
+ if type(manager)=='table'then for _,name in ipairs({'Open','OpenRoot','OpenCutin'})do wrap(manager,name,true,true)end end
+ if type(L_UI)=='table'then for _,name in ipairs({'open','openRoot','openPage'})do wrap(L_UI,name,true,true)end end
  local photo=package.loaded['ui.manager.photo.photoManager']
  if photo then for _,name in ipairs({'capture','captureUI'}) do wrap(photo,name,true,false) end end
  if type(L_PhotoManager)=='table' then for _,name in ipairs({'capture','captureUI'}) do wrap(L_PhotoManager,name,true,false) end end

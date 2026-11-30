@@ -1,33 +1,27 @@
-# AzurLua-UID
+# UID 与玩家名称 0.2.4
 
-**UID 与玩家名称** · uid.display **0.2.1**
+`uid.display` · horizon8964 · MIT
 
-Author: **horizon8964** · [MIT](LICENSE) · Windows x64
+AzurLua 0.2.19+ 可在“获取模组 → 可更新”直接更新；首次安装也可从 [Releases](https://github.com/horizon8964/AzurLua-UID/releases) 下载 `uid.display-0.2.4.zip`，在管理器中导入并启用。在模组配置选择 UID 保留、隐藏或自定义，也可替换本地显示的玩家名称。自定义 UID 保留前导零。停止模组后还原原值，账号真实标识不变。
 
-This repository contains only this optional mod. The loader and EXE manager are maintained separately in **AzurLua**.
+## 性能修复
 
-## 安装 / Install
+0.2.1 同时在渲染前、后枚举所有 Canvas。任意根 Canvas 的层级数量变化，都会重新扫描其整棵文本树；任务栏等无关 UI 的动态变化也会触发扫描。每次扫描还会创建临时集合，并检查页面挂钩。外层配置文件也在每个 tick 读取。
 
-1. 先安装独立仓库 AzurLua 的 EXE 加载器（推荐 0.2.13，运行时脚本需 0.2.12+）。
-2. 从本仓库 Releases 下载 `uid.display-0.2.1.zip`。
-3. 在管理器点击 **导入 Lua 模组**，选择 ZIP 后勾选启用；导入默认关闭。
-4. 正常启动游戏进入大世界，在管理器打开此模组配置。
+0.2.4 将控件发现与已知控件维护分开：
 
-## 使用
+- 观察页面数量、当前页面及相关页面的结构变化，缓存已经识别的 UID／名称；后台仅定期发现新增 Canvas，避免随无关 HUD 变化重新遍历整棵 UI 文本树。
+- 渲染前、后仍即时维护已缓存的目标。新页面和拍照流程可触发即时发现；已缓存的 UID 被原生界面刷新后也会及时覆盖。
+- 不重复读取无关文本属性；自定义 UID 格式化结果会缓存。INI 配置最多每 0.25 秒轮询一次。
+- 不能识别页面监测 API 的客户端使用兼容发现路径，运行状态会注明“使用兼容界面扫描”。此路径保留功能兼容性，优化幅度需要实测。
+- 当前中文客户端的接口需要 `EUIGroup.Stack／Freedom` 分组参数，已按实际接口适配并缓存；不支持的接口只探测一次，避免逐帧抛出异常。
 
-支持保留、隐藏、自定义显示 UID，以及自定义本地玩家名称。覆盖大世界、个人信息和拍照预览／保存；绘制前处理避免首次闪现。自定义 UID 保留前导零，不改变真实账号标识。停用恢复原显示。
+附带的 0.2.3 修改把整个刷新限制为每 0.5 秒一次。在本地模拟中，这也延迟了新页面、原生重写和拍照时的 UID 检查；0.2.4 不采用这种整体延迟方式。
 
-## Tests and packaging
+## 验证范围
 
-Build the separate AzurLua source, then run:
+在 117 个 Canvas、1000 个无关文本的 180 帧模拟中，0.2.1 枚举 Canvas 360 次、遍历文本树 360 次；0.2.4 枚举 4 次，稳定阶段文本树遍历为 0。另有隐藏／自定义／恢复、姓名隔离、首帧、拍照、错误与停止清理测试。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\test.ps1 -LoaderRoot ..\AzurLua
-python tools/package.py --output release
-```
+这些是代码测试中的操作计数，不是实际游戏帧率测量。中文客户端的实际帧率、新界面和其他客户端布局仍需现场验证。
 
-The test fixture/runtime are supplied by the loader tree; module source is only under `mod/`. Packaging creates one ZIP that the manager can import and refuses to overwrite an existing archive.
-
-## Compatibility
-
-Currently tested on the Chinese client. Other clients and game versions require runtime/API validation. No game models, textures, executables, personal configuration or runtime logs are included.
+个人设置位于运行目录 `config/uid.display.ini`。更新保留该文件与原模组开关；包内没有个人配置或运行日志。

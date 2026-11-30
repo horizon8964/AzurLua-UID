@@ -1,6 +1,6 @@
 import pathlib, subprocess, time
 import os
-loader=pathlib.Path(os.environ["AZURLUA_LOADER_ROOT"]).resolve()
+loader=pathlib.Path(os.environ['AZURLUA_LOADER_ROOT']).resolve()
 project=pathlib.Path(__file__).resolve().parents[1]
 root=project/'build'/('uid-tests-'+str(time.time_ns()))
 (root/'runtime').mkdir(parents=True);(root/'mods/probe').mkdir(parents=True)
@@ -27,6 +27,12 @@ return {on_start=function(ctx)
  g.apply({profile,photo,rich},'hide','');assert(profile.text=='314159' and not profile.enabled);g.restore();assert(profile.text=='314159' and profile.enabled)
  for _,v in ipairs({'','1<color=red>','12 34','123456789012345678901','１２３'})do assert(not pcall(api.validate,'custom',v),'Unsafe custom UID accepted')end
  assert(not pcall(api.validate,'invalid','123'));assert(api.validate('custom','000123')=='custom')
+ local formats,unusedReads=0,0
+ local cached=api.new(function(o,k)if k=='enabled'then unusedReads=unusedReads+1 end;return o[k]end,function(o,k,v)o[k]=v end,function()return true end,function(o)return o.id end,function(original,value)formats=formats+1;return api.format(original,value)end)
+ local stable=text(99,'UID:1234',true);local list={stable}
+ for i=1,600 do cached.apply(list,'custom','0009')end
+ assert(formats==1 and unusedReads==0,'Steady custom mode reformatted unchanged text or read unused enabled property')
+ stable.text='UID:555';cached.apply(list,'custom','0009');assert(formats==2 and stable.text=='UID:0009');cached.restore();assert(stable.text=='UID:555')
  ctx.write_state('proof.txt','PASS UID hide/custom/original, leading zeroes, latest originals, third-party ownership, inactive labels, destroyed and reused IDs, numeric validation')
 end}
 ''',encoding='utf8')

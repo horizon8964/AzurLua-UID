@@ -1,0 +1,35 @@
+{
+  "0.2.1": {
+    "frames": 180,
+    "resources": 360,
+    "textWalks": 360,
+    "textReads": 181080,
+    "newPageProtected": true,
+    "nativeOverwriteProtected": true,
+    "nameOverwriteProtected": true,
+    "captureProtected": true,
+    "depthRestored": true
+  },
+  "0.2.3": {
+    "frames": 180,
+    "resources": 4,
+    "textWalks": 8,
+    "textReads": 4016,
+    "newPageProtected": false,
+    "nativeOverwriteProtected": false,
+    "nameOverwriteProtected": false,
+    "captureProtected": false,
+    "depthRestored": true
+  },
+  "0.2.4": {
+    "frames": 180,
+    "resources": 4,
+    "textWalks": 0,
+    "textReads": 360,
+    "newPageProtected": true,
+    "nativeOverwriteProtected": true,
+    "nameOverwriteProtected": true,
+    "captureProtected": true,
+    "depthRestored": true
+  }
+}
