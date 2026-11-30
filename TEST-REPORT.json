@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "version": "0.2.4",
+  "result": "PASS",
+  "tests": [
+    "installed 0.2.1 scripts match the benchmark baseline",
+    "UID formatting/hide/restore, inactive labels, external writes, reused IDs and custom-format caching",
+    "legacy render regression: fresh profile/photo canvases, alias labels, name isolation, capture returns and hook ownership",
+    "page-event fast path: shared-root page creation, native UID/name refresh, in-capture canvas creation and exception cleanup",
+    "180 simulated frames, 117 canvases, 1000 unrelated labels, UID hidden and custom name enabled: full enumerations 360 -> 4 and text walks 360 -> 0",
+    "bounded INI polling, cold-world isolation and stable configuration not reinstalled",
+    "standalone source tests; exact module ZIP import/update and preferences/backup checks",
+    "local offline upgrade 0.2.1 -> 0.2.4; settings.json and uid.display.ini remain byte-identical",
+    "native Chinese client read-only verification: page APIs require EUIGroup.Stack/Freedom, grouped count/front reads succeeded",
+    "explicit enum-parameter regression and failed native API probe cached instead of repeated exceptions",
+    "user confirmed 0.2.4 candidate is near disabled-mod frame rate and stuttering disappeared"
+  ],
+  "skipped": [
+    "final group-aware path not separately frame-profiled after game exit; installed for next launch"
+  ],
+  "notes": [
+    "Operation counts are simulated, not GPU/native frame-time measurements.",
+    "0.2.3 supplied source reproduced missed immediate page/native-overwrite/capture protections.",
+    "Unsupported page APIs retain compatibility discovery; actual improvement needs client validation."
+  ]
+}

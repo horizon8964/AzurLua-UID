@@ -1,6 +1,6 @@
 import pathlib,subprocess,time
 import os
-loader=pathlib.Path(os.environ["AZURLUA_LOADER_ROOT"]).resolve()
+loader=pathlib.Path(os.environ['AZURLUA_LOADER_ROOT']).resolve()
 p=pathlib.Path(__file__).resolve().parents[1]
 root=p/'build'/('uid-render-tests-'+str(time.time_ns()))
 (root/'runtime').mkdir(parents=True);(root/'mods/probe').mkdir(parents=True)
